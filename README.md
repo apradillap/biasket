@@ -32,27 +32,107 @@ _If you're new to human pose estimation, check out this [summary article](https:
 
 ## 🚀 _Getting Started_
 
+### _Quick Install (Recommended)_
+
+_For a fully automated setup, use the installation script:_
+```bash
+git clone https://github.com/chonyy/AI-basketball-analysis.git
+cd AI-basketball-analysis
+./install.sh
+```
+
+_The script will automatically:_
+- _Create a Python 3.9 virtual environment_
+- _Install all dependencies_
+- _Create the `.env` configuration file_
+- _Set up necessary directories_
+
+### _Manual Installation_
+
+_If you prefer to install manually, follow these steps:_
+
 ### 1. **Clone the Repository**
 _To get a copy of the project, run the following command:_
 ```bash
 git clone https://github.com/chonyy/AI-basketball-analysis.git
+cd AI-basketball-analysis
 ```
 
-### 2. **Install Dependencies**
-_Before running the project, ensure all necessary dependencies are installed by running:_
+### 2. **Set Up Python Environment (Recommended)**
+_Create a virtual environment to keep dependencies isolated:_
+```bash
+# Create virtual environment
+python3 -m venv venv
+
+# Activate virtual environment
+# On macOS/Linux:
+source venv/bin/activate
+# On Windows:
+# venv\Scripts\activate
+```
+
+### 3. **Configure Environment Variables**
+_Copy the example environment file and customize it:_
+```bash
+cp env.example .env
+```
+
+_Edit the `.env` file with your preferred settings:_
+```env
+# Security - IMPORTANT: Change this in production!
+SECRET_KEY=your-unique-secret-key-here
+
+# Application Settings
+UPLOAD_FOLDER=./static/uploads
+MAX_CONTENT_LENGTH=16777216
+
+# Server Configuration
+HOST=0.0.0.0
+PORT=5000
+FLASK_DEBUG=True
+```
+
+> **⚠️ Security Note**: _Never commit your `.env` file to version control. The `.gitignore` file is already configured to exclude it._
+
+### 4. **Install Dependencies**
+_With your virtual environment activated, install all required packages:_
 ```bash
 pip install -r requirements.txt
 ```
 
-> **Note**: _This project requires a **GPU with CUDA support** to run OpenPose efficiently, especially for video analysis._
+> **Note**: _This project requires:_
+> - _**Python 3.7-3.10** (TensorFlow 1.15.2 compatibility)_
+> - _**GPU with CUDA support** to run OpenPose efficiently, especially for video analysis_
+> - _For Python 3.11+, you may need to adjust package versions_
 
-### 3. **Run the Application**
-_Once everything is set up, you can host the project locally with a simple command:_
+### 5. **Run the Application**
+_Once everything is set up, launch the application:_
 ```bash
 python app.py
 ```
 
-_This will launch the application locally, where you can upload basketball videos or images for analysis._
+_Or if you're in a production environment, use Gunicorn:_
+```bash
+gunicorn -w 4 -b 0.0.0.0:5000 app:app
+```
+
+_The application will be available at `http://localhost:5000` where you can upload basketball videos or images for analysis._
+
+### 6. **Deactivate Virtual Environment**
+_When you're done working on the project:_
+```bash
+deactivate
+```
+
+### 7. **Verify Installation**
+_Test that everything is working:_
+```bash
+# Check Flask is accessible
+python -c "import flask; print('Flask:', flask.__version__)"
+
+# Verify TensorFlow installation
+python -c "import tensorflow as tf; print('TensorFlow:', tf.__version__)"
+```
 
 ### _Hosting Options_
 _If you'd prefer not to run the project locally, you can try these alternatives:_
@@ -63,6 +143,42 @@ _Thanks to [hardik0](https://github.com/hardik0/AI-basketball-analysis-on-google
 
 #### **Heroku Hosting**
 _This project is also available on [Heroku](https://ai-basketball-analysis.herokuapp.com/), though note that heavy computations like TensorFlow may cause timeout errors on Heroku due to limited resources. For best performance, it's recommended to run the app locally._
+
+---
+
+## 📋 _Best Practices_
+
+### **Environment Variables**
+- _Always use `.env` file for sensitive configuration_
+- _Never commit `.env` to version control_
+- _Use `env.example` as a template for other developers_
+- _Change `SECRET_KEY` in production environments_
+
+### **Virtual Environment**
+- _Keep dependencies isolated from system Python_
+- _Activate virtual environment before installing packages_
+- _Document Python version requirements_
+
+### **Security**
+- _Generate a strong `SECRET_KEY` for production: `python -c "import secrets; print(secrets.token_hex(32))"`_
+- _Set `FLASK_DEBUG=False` in production_
+- _Limit `MAX_CONTENT_LENGTH` to prevent large file uploads_
+- _Use HTTPS in production deployments_
+
+### **Development Workflow**
+```bash
+# 1. Activate environment
+source venv/bin/activate
+
+# 2. Make your changes
+# ... code ...
+
+# 3. Test locally
+python app.py
+
+# 4. Deactivate when done
+deactivate
+```
 
 ---
 

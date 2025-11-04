@@ -1,6 +1,7 @@
 import os
 import sys
 import cv2
+from dotenv import load_dotenv
 
 from flask import Flask, render_template, Response,  request, session, redirect, url_for, send_from_directory, flash, jsonify, abort
 from werkzeug.utils import secure_filename
@@ -9,11 +10,18 @@ from PIL import Image
 from src.config import shooting_result
 from src.app_helper import getVideoStream, get_image, detectionAPI
 
+# Load environment variables from .env file
+load_dotenv()
+
 app = Flask(__name__)
-UPLOAD_FOLDER = './static/uploads'
-app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
-#useless key, in order to use session
-app.secret_key = "super secret key" 
+
+# Configuration from environment variables
+app.config['UPLOAD_FOLDER'] = os.getenv('UPLOAD_FOLDER', './static/uploads')
+app.config['MAX_CONTENT_LENGTH'] = int(os.getenv('MAX_CONTENT_LENGTH', 16 * 1024 * 1024))  # 16MB default
+app.secret_key = os.getenv('SECRET_KEY', 'dev-secret-key-change-in-production')
+
+# Ensure upload directory exists
+os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True) 
 
 @app.route("/")
 def index():
@@ -121,4 +129,7 @@ def after_request(response):
     return response
 
 if __name__ == '__main__':
-    app.run(debug=True, use_reloader=True)
+    debug_mode = os.getenv('FLASK_DEBUG', 'True').lower() in ['true', '1', 'yes']
+    host = os.getenv('HOST', '0.0.0.0')
+    port = int(os.getenv('PORT', 5000))
+    app.run(debug=debug_mode, host=host, port=port, use_reloader=True)

@@ -136,3 +136,10 @@ dmypy.json
 
 # Cython debug symbols
 cython_debug/
+
+# Project specific
+static/uploads/*
+!static/uploads/.gitkeep
+static/detections/*.jpg
+!static/detections/.gitkeep
+*.mp4
