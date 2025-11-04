@@ -100,10 +100,11 @@ _With your virtual environment activated, install all required packages:_
 pip install -r requirements.txt
 ```
 
-> **Note**: _This project requires:_
-> - _**Python 3.7-3.10** (TensorFlow 1.15.2 compatibility)_
-> - _**GPU with CUDA support** to run OpenPose efficiently, especially for video analysis_
-> - _For Python 3.11+, you may need to adjust package versions_
+> **⚠️ Important Notes**:
+> - _**Python 3.9 recommended** (TensorFlow 2.17.1 compatibility)_
+> - _**OpenPose functionality limited on macOS**: The included OpenPose binaries are compiled for Linux. On macOS, shot detection and trajectory analysis work, but pose angle analysis (elbow, knee) is not available._
+> - _**GPU with CUDA support** recommended for OpenPose on Linux systems_
+> - _See **LIMITACIONES.md** for detailed information about platform-specific limitations_
 
 ### 5. **Run the Application**
 _Once everything is set up, launch the application:_
@@ -143,6 +144,22 @@ _Thanks to [hardik0](https://github.com/hardik0/AI-basketball-analysis-on-google
 
 #### **Heroku Hosting**
 _This project is also available on [Heroku](https://ai-basketball-analysis.herokuapp.com/), though note that heavy computations like TensorFlow may cause timeout errors on Heroku due to limited resources. For best performance, it's recommended to run the app locally._
+
+---
+
+## ⚠️ _Platform Limitations_
+
+### **macOS Users**
+OpenPose is not natively compatible with macOS. The system will work with **limited functionality**:
+- ✅ **Works**: Basketball detection, shot counting, trajectory analysis
+- ❌ **Limited**: Pose angle analysis (elbow, knee angles will show as 0°)
+
+For full functionality, use:
+- **Linux** with NVIDIA GPU and CUDA support
+- **Google Colab** (see link above)
+- **Docker** with GPU support
+
+See **LIMITACIONES.md** for detailed information and solutions.
 
 ---
 

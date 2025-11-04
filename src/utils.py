@@ -9,7 +9,12 @@ from .config import shooting_result
 import sys
 from sys import platform
 import argparse
+
+# Configure matplotlib to use non-GUI backend (critical for macOS threading)
+import matplotlib
+matplotlib.use('Agg')  # Must be before importing pyplot
 import matplotlib.pyplot as plt
+
 from scipy.optimize import curve_fit
 tf.disable_v2_behavior()
 
@@ -33,6 +38,9 @@ def tensorflow_init():
     return detection_graph, image_tensor, boxes, scores, classes, num_detections
 
 def openpose_init():
+    """
+    Initialize OpenPose. Returns None if not available.
+    """
     try:
         if platform == "win32":
             sys.path.append(os.path.dirname(os.getcwd()))
@@ -42,22 +50,24 @@ def openpose_init():
             print(path)
             sys.path.append(path)
             import pyopenpose as op
-    except ImportError as e:
-        print("Something went wrong when importing OpenPose")
-        raise e
+        
+        # Custom Params (refer to include/openpose/flags.hpp for more parameters)
+        params = dict()
+        params["model_folder"] = "./OpenPose/models"
 
-    # Custom Params (refer to include/openpose/flags.hpp for more parameters)
-    params = dict()
-    params["model_folder"] = "./OpenPose/models"
+        # Starting OpenPose
+        opWrapper = op.WrapperPython()
+        opWrapper.configure(params)
+        opWrapper.start()
 
-    # Starting OpenPose
-    opWrapper = op.WrapperPython()
-    opWrapper.configure(params)
-    opWrapper.start()
-
-    # Process Image
-    datum = op.Datum()
-    return datum, opWrapper
+        # Process Image
+        datum = op.Datum()
+        print("✓ OpenPose initialized successfully")
+        return datum, opWrapper
+    except Exception as e:
+        print(f"⚠️ OpenPose not available: {str(e)}")
+        print("⚠️ Continuing without pose analysis (shot detection will still work)")
+        return None, None
 
 def fit_func(x, a, b, c):
     return a*(x ** 2) + b * x + c
@@ -129,14 +139,27 @@ def detect_shot(frame, trace, width, height, sess, image_tensor, boxes, scores, 
         # print("ball in hand")
 
     # getting openpose keypoints
-    datum.cvInputData = frame
-    opWrapper.emplaceAndPop([datum])
-    try:
-        headX, headY, headConf = datum.poseKeypoints[0][0]
-        handX, handY, handConf = datum.poseKeypoints[0][4]
-        elbowAngle, kneeAngle, elbowCoord, kneeCoord = getAngleFromDatum(datum)
-    except:
-        print("Something went wrong with OpenPose")
+    openpose_available = (datum is not None and opWrapper is not None)
+    
+    if openpose_available:
+        try:
+            datum.cvInputData = frame
+            opWrapper.emplaceAndPop([datum])
+            headX, headY, headConf = datum.poseKeypoints[0][0]
+            handX, handY, handConf = datum.poseKeypoints[0][4]
+            elbowAngle, kneeAngle, elbowCoord, kneeCoord = getAngleFromDatum(datum)
+        except:
+            print("⚠️ OpenPose keypoint detection failed for this frame")
+            openpose_available = False
+            headX = 0
+            headY = 0
+            handX = 0
+            handY = 0
+            elbowAngle = 0
+            kneeAngle = 0
+            elbowCoord = np.array([0, 0])
+            kneeCoord = np.array([0, 0])
+    else:
         headX = 0
         headY = 0
         handX = 0
@@ -153,12 +176,16 @@ def detect_shot(frame, trace, width, height, sess, image_tensor, boxes, scores, 
         feed_dict={image_tensor: frame_expanded})
 
     # displaying openpose, joint angle and release angle
-    frame = datum.cvOutputData
-    cv2.putText(frame, 'Elbow: ' + str(elbowAngle) + ' deg',
-                (elbowCoord[0] + 65, elbowCoord[1]), cv2.FONT_HERSHEY_COMPLEX, 1.3, (102, 255, 0), 3)
-    cv2.putText(frame, 'Knee: ' + str(kneeAngle) + ' deg',
-                (kneeCoord[0] + 65, kneeCoord[1]), cv2.FONT_HERSHEY_COMPLEX, 1.3, (102, 255, 0), 3)
-    if(shot_result['release_displayFrames']):
+    if openpose_available and datum is not None:
+        frame = datum.cvOutputData
+        if elbowAngle > 0 and elbowCoord[0] > 0:
+            cv2.putText(frame, 'Elbow: ' + str(elbowAngle) + ' deg',
+                        (elbowCoord[0] + 65, elbowCoord[1]), cv2.FONT_HERSHEY_COMPLEX, 1.3, (102, 255, 0), 3)
+        if kneeAngle > 0 and kneeCoord[0] > 0:
+            cv2.putText(frame, 'Knee: ' + str(kneeAngle) + ' deg',
+                        (kneeCoord[0] + 65, kneeCoord[1]), cv2.FONT_HERSHEY_COMPLEX, 1.3, (102, 255, 0), 3)
+    
+    if(shot_result['release_displayFrames'] and len(during_shooting['release_angle_list']) > 0):
         cv2.putText(frame, 'Release: ' + str(during_shooting['release_angle_list'][-1]) + ' deg',
                     (during_shooting['release_point'][0] - 80, during_shooting['release_point'][1] + 80), cv2.FONT_HERSHEY_COMPLEX, 1.3, (102, 255, 255), 3)
 

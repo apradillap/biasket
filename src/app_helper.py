@@ -9,7 +9,12 @@ from .config import shooting_result
 import sys
 from sys import platform
 import argparse
+
+# Configure matplotlib to use non-GUI backend (critical for macOS threading)
+import matplotlib
+matplotlib.use('Agg')  # Must be before importing pyplot
 import matplotlib.pyplot as plt
+
 from scipy.optimize import curve_fit
 from .utils import detect_shot, detect_image, detect_API, tensorflow_init, openpose_init
 from statistics import mean
@@ -76,16 +81,51 @@ def getVideoStream(video_path):
             yield result
 
 
-    # getting average shooting angle
-    shooting_result['avg_elbow_angle'] = round(mean(shooting_pose['elbow_angle_list']), 2)
-    shooting_result['avg_knee_angle'] = round(mean(shooting_pose['knee_angle_list']), 2)
-    shooting_result['avg_release_angle'] = round(mean(during_shooting['release_angle_list']), 2)
-    shooting_result['avg_ballInHand_time'] = round(mean(shooting_pose['ballInHand_frames_list']) * (4 / fps), 2)
+    # getting average shooting angle (with safety checks)
+    try:
+        if len(shooting_pose['elbow_angle_list']) > 0:
+            shooting_result['avg_elbow_angle'] = round(mean(shooting_pose['elbow_angle_list']), 2)
+        else:
+            shooting_result['avg_elbow_angle'] = 0
+            print("⚠️ No elbow angle data collected")
+    except:
+        shooting_result['avg_elbow_angle'] = 0
 
-    print("avg", shooting_result['avg_elbow_angle'])
-    print("avg", shooting_result['avg_knee_angle'])
-    print("avg", shooting_result['avg_release_angle'])
-    print("avg", shooting_result['avg_ballInHand_time'])
+    try:
+        if len(shooting_pose['knee_angle_list']) > 0:
+            shooting_result['avg_knee_angle'] = round(mean(shooting_pose['knee_angle_list']), 2)
+        else:
+            shooting_result['avg_knee_angle'] = 0
+            print("⚠️ No knee angle data collected")
+    except:
+        shooting_result['avg_knee_angle'] = 0
+
+    try:
+        if len(during_shooting['release_angle_list']) > 0:
+            shooting_result['avg_release_angle'] = round(mean(during_shooting['release_angle_list']), 2)
+        else:
+            shooting_result['avg_release_angle'] = 0
+            print("⚠️ No release angle data collected")
+    except:
+        shooting_result['avg_release_angle'] = 0
+
+    try:
+        if len(shooting_pose['ballInHand_frames_list']) > 0:
+            shooting_result['avg_ballInHand_time'] = round(mean(shooting_pose['ballInHand_frames_list']) * (4 / fps), 2)
+        else:
+            shooting_result['avg_ballInHand_time'] = 0
+            print("⚠️ No ball-in-hand data collected")
+    except:
+        shooting_result['avg_ballInHand_time'] = 0
+
+    print("✓ Results Summary:")
+    print(f"  - Attempts: {shooting_result['attempts']}")
+    print(f"  - Made: {shooting_result['made']}")
+    print(f"  - Missed: {shooting_result['miss']}")
+    print(f"  - Avg elbow angle: {shooting_result['avg_elbow_angle']}°")
+    print(f"  - Avg knee angle: {shooting_result['avg_knee_angle']}°")
+    print(f"  - Avg release angle: {shooting_result['avg_release_angle']}°")
+    print(f"  - Avg ball-in-hand time: {shooting_result['avg_ballInHand_time']}s")
 
     plt.title("Trajectory Fitting", figure=fig)
     plt.ylim(bottom=0, top=height)
