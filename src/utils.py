@@ -129,6 +129,19 @@ def getAngleFromDatum(datum):
 
 def detect_shot(frame, trace, width, height, sess, image_tensor, boxes, scores, classes, num_detections, previous, during_shooting, shot_result, fig, datum, opWrapper, shooting_pose):
     global shooting_result
+    
+    # Umbrales proporcionales a la resolución (basados en 1920x1080 como referencia)
+    scale_factor = width / 1920.0
+    head_distance_threshold = int(30 * scale_factor) if scale_factor < 1 else 30
+    hand_distance_threshold = int(120 * scale_factor) if scale_factor < 1 else 120
+    ball_movement_threshold = int(100 * scale_factor) if scale_factor < 1 else 100
+    
+    # Cooldown después de detectar un tiro para evitar detecciones duplicadas
+    if 'cooldown_frames' not in shot_result:
+        shot_result['cooldown_frames'] = 0
+    
+    if shot_result['cooldown_frames'] > 0:
+        shot_result['cooldown_frames'] -= 1
 
     if(shot_result['displayFrames'] > 0):
         shot_result['displayFrames'] -= 1
@@ -198,10 +211,10 @@ def detect_shot(frame, trace, width, height, sess, image_tensor, boxes, scores, 
             xCoor = int(np.mean([xmin, xmax]))
             yCoor = int(np.mean([ymin, ymax]))
             # Basketball (not head)
-            if(classes[0][i] == 1 and (distance([headX, headY], [xCoor, yCoor]) > 30)):
+            if(classes[0][i] == 1 and (distance([headX, headY], [xCoor, yCoor]) > head_distance_threshold)):
 
                 # recording shooting pose
-                if(distance([xCoor, yCoor], [handX, handY]) < 120):
+                if(distance([xCoor, yCoor], [handX, handY]) < hand_distance_threshold):
                     shooting_pose['ball_in_hand'] = True
                     shooting_pose['knee_angle'] = min(
                         shooting_pose['knee_angle'], kneeAngle)
@@ -238,57 +251,96 @@ def detect_shot(frame, trace, width, height, sess, image_tensor, boxes, scores, 
                                color=(235, 103, 193), thickness=3)
 
                 # Not shooting
-                elif(ymin >= (previous['hoop_height'] - 30) and (distance([xCoor, yCoor], previous['ball']) < 100)):
+                elif(ymin >= (previous['hoop_height'] - 30) and (distance([xCoor, yCoor], previous['ball']) < ball_movement_threshold)):
                     # the moment when ball go below basket
-                    if(during_shooting['isShooting']):
-                        if(xCoor >= previous['hoop'][0] and xCoor <= previous['hoop'][2]):  # shot
-                            shooting_result['attempts'] += 1
-                            shooting_result['made'] += 1
-                            shot_result['displayFrames'] = 10
-                            shot_result['judgement'] = "SCORE"
-                            print("SCORE")
-                            # draw green trace when miss
-                            points = np.asarray(
-                                during_shooting['balls_during_shooting'], dtype=np.int32)
-                            cv2.polylines(trace, [points], False, color=(
-                                82, 168, 50), thickness=2, lineType=cv2.LINE_AA)
-                            for ballCoor in during_shooting['balls_during_shooting']:
-                                cv2.circle(img=trace, center=(ballCoor[0], ballCoor[1]), radius=10,
-                                           color=(82, 168, 50), thickness=-1)
-                        else:  # miss
-                            shooting_result['attempts'] += 1
-                            shooting_result['miss'] += 1
-                            shot_result['displayFrames'] = 10
-                            shot_result['judgement'] = "MISS"
-                            print("miss")
-                            # draw red trace when miss
-                            points = np.asarray(
-                                during_shooting['balls_during_shooting'], dtype=np.int32)
-                            cv2.polylines(trace, [points], color=(
-                                0, 0, 255), isClosed=False, thickness=2, lineType=cv2.LINE_AA)
-                            for ballCoor in during_shooting['balls_during_shooting']:
-                                cv2.circle(img=trace, center=(ballCoor[0], ballCoor[1]), radius=10,
+                    if(during_shooting['isShooting'] and shot_result['cooldown_frames'] == 0):
+                        # Validar que hay suficientes puntos para ser un tiro válido (mínimo 3)
+                        # y que la pelota recorrió suficiente distancia vertical
+                        min_vertical_distance = height * 0.08  # Al menos 8% de la altura del video
+                        
+                        # Calcular distancia vertical de la trayectoria
+                        vertical_distance = 0
+                        if len(during_shooting['balls_during_shooting']) >= 2:
+                            y_coords = [point[1] for point in during_shooting['balls_during_shooting']]
+                            vertical_distance = max(y_coords) - min(y_coords)
+                        
+                        if len(during_shooting['balls_during_shooting']) < 3:
+                            print(f"⚠️ Tiro ignorado: solo {len(during_shooting['balls_during_shooting'])} puntos detectados")
+                            during_shooting['balls_during_shooting'].clear()
+                            during_shooting['isShooting'] = False
+                            # Resetear shooting_pose también
+                            shooting_pose['ballInHand_frames'] = 0
+                            shooting_pose['elbow_angle'] = 370
+                            shooting_pose['knee_angle'] = 370
+                        elif vertical_distance < min_vertical_distance:
+                            print(f"⚠️ Tiro ignorado: distancia vertical insuficiente ({vertical_distance:.0f}px < {min_vertical_distance:.0f}px)")
+                            during_shooting['balls_during_shooting'].clear()
+                            during_shooting['isShooting'] = False
+                            # Resetear shooting_pose también
+                            shooting_pose['ballInHand_frames'] = 0
+                            shooting_pose['elbow_angle'] = 370
+                            shooting_pose['knee_angle'] = 370
+                        else:
+                            # Calcular margen de tolerancia (15% del ancho del aro a cada lado)
+                            hoop_width = previous['hoop'][2] - previous['hoop'][0]
+                            tolerance = int(hoop_width * 0.15)
+                            hoop_left = previous['hoop'][0] - tolerance
+                            hoop_right = previous['hoop'][2] + tolerance
+                            
+                            # Log para debugging
+                            print(f"🔍 Ball X: {xCoor}, Hoop X range: [{hoop_left}, {hoop_right}] (original: [{previous['hoop'][0]}, {previous['hoop'][2]}], tolerance: {tolerance})")
+                            
+                            if(xCoor >= hoop_left and xCoor <= hoop_right):  # shot with tolerance
+                                shooting_result['attempts'] += 1
+                                shooting_result['made'] += 1
+                                shot_result['displayFrames'] = 10
+                                shot_result['judgement'] = "SCORE"
+                                shot_result['cooldown_frames'] = 20  # Cooldown de ~20 frames (~0.66s a 30fps)
+                                print(f"✓ SCORE - Trayectoria con {len(during_shooting['balls_during_shooting'])} puntos")
+                                # draw green trace when score
+                                points = np.asarray(
+                                    during_shooting['balls_during_shooting'], dtype=np.int32)
+                                cv2.polylines(trace, [points], False, color=(
+                                    82, 168, 50), thickness=2, lineType=cv2.LINE_AA)
+                                for ballCoor in during_shooting['balls_during_shooting']:
+                                    cv2.circle(img=trace, center=(ballCoor[0], ballCoor[1]), radius=10,
+                                               color=(82, 168, 50), thickness=-1)
+                            else:  # miss
+                                shooting_result['attempts'] += 1
+                                shooting_result['miss'] += 1
+                                shot_result['displayFrames'] = 10
+                                shot_result['judgement'] = "MISS"
+                                shot_result['cooldown_frames'] = 20  # Cooldown de ~20 frames (~0.66s a 30fps)
+                                print(f"✓ MISS - Trayectoria con {len(during_shooting['balls_during_shooting'])} puntos")
+                                # draw red trace when miss
+                                points = np.asarray(
+                                    during_shooting['balls_during_shooting'], dtype=np.int32)
+                                cv2.polylines(trace, [points], color=(
+                                    0, 0, 255), isClosed=False, thickness=2, lineType=cv2.LINE_AA)
+                                for ballCoor in during_shooting['balls_during_shooting']:
+                                    cv2.circle(img=trace, center=(ballCoor[0], ballCoor[1]), radius=10,
                                            color=(0, 0, 255), thickness=-1)
 
-                        # reset all variables
-                        trajectory_fit(
-                            during_shooting['balls_during_shooting'], height, width, shot_result['judgement'], fig)
-                        during_shooting['balls_during_shooting'].clear()
-                        during_shooting['isShooting'] = False
-                        shooting_pose['ballInHand_frames_list'].append(
-                            shooting_pose['ballInHand_frames'])
-                        print("ball in hand frames: ",
-                              shooting_pose['ballInHand_frames'])
-                        shooting_pose['ballInHand_frames'] = 0
+                            # reset all variables
+                            trajectory_fit(
+                                during_shooting['balls_during_shooting'], height, width, shot_result['judgement'], fig)
+                            during_shooting['balls_during_shooting'].clear()
+                            during_shooting['isShooting'] = False
+                            
+                            shooting_pose['ballInHand_frames_list'].append(
+                                shooting_pose['ballInHand_frames'])
+                            print("ball in hand frames: ",
+                                  shooting_pose['ballInHand_frames'])
+                            shooting_pose['ballInHand_frames'] = 0
 
-                        print("elbow angle: ", shooting_pose['elbow_angle'])
-                        print("knee angle: ", shooting_pose['knee_angle'])
-                        shooting_pose['elbow_angle_list'].append(
-                            shooting_pose['elbow_angle'])
-                        shooting_pose['knee_angle_list'].append(
-                            shooting_pose['knee_angle'])
-                        shooting_pose['elbow_angle'] = 370
-                        shooting_pose['knee_angle'] = 370
+                            print("elbow angle: ", shooting_pose['elbow_angle'])
+                            print("knee angle: ", shooting_pose['knee_angle'])
+                            shooting_pose['elbow_angle_list'].append(
+                                shooting_pose['elbow_angle'])
+                            shooting_pose['knee_angle_list'].append(
+                                shooting_pose['knee_angle'])
+                            shooting_pose['elbow_angle'] = 370
+                            shooting_pose['knee_angle'] = 370
 
                     #draw blue circle
                     cv2.circle(img=frame, center=(xCoor, yCoor), radius=10,
